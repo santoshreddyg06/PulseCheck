@@ -1,10 +1,12 @@
 import { Link, useLocation } from 'react-router-dom'
 import { useSelector } from 'react-redux'
-import { Menu, Bell } from 'lucide-react'
+import { Menu } from 'lucide-react'
 import ThemeToggle from '../common/ThemeToggle'
+import NotificationDropdown from '../notifications/NotificationDropdown'
 import { navigationGroups } from './navigation'
 import { getSystemHealth } from '../../data/monitoringData'
 import { selectMonitors } from '../../store/monitorsSlice'
+import { selectIncidents } from '../../store/incidentsSlice'
 
 const routeMeta = navigationGroups.flatMap((group) =>
   group.items.map((item) => ({
@@ -38,7 +40,8 @@ function TopBar({ onOpenMobileMenu }) {
     routeMeta.find((item) => pathname.startsWith(item.path)) || routeMeta[0]
 
   const monitors = useSelector(selectMonitors)
-  const health = getSystemHealth(monitors)
+  const incidents = useSelector(selectIncidents)
+  const health = getSystemHealth(monitors, incidents)
   const badgeStyle = statusBadgeStyles[health.status]
   const hasAttention = health.status !== 'operational'
 
@@ -90,20 +93,7 @@ function TopBar({ onOpenMobileMenu }) {
             <span className="sm:hidden">{health.shortLabel}</span>
           </Link>
 
-          <Link
-            to="/notifications"
-            className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text)] hover:bg-[var(--surface-hover)] hover:border-[var(--border-strong)] transition-colors"
-            aria-label="Notifications"
-            title="Notifications"
-          >
-            <Bell size={16} strokeWidth={1.9} />
-            {health.openIncidentsCount > 0 && (
-              <span
-                className="absolute top-2 right-2.5 w-1.5 h-1.5 rounded-full bg-[var(--warning)]"
-                aria-hidden="true"
-              />
-            )}
-          </Link>
+          <NotificationDropdown />
 
           <ThemeToggle />
         </div>

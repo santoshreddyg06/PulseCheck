@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "test": "node --test src/utils/metrics.test.js src/store/authSlice.test.js src/store/isolationAndSync.test.js src/store/notificationsSlice.test.js src/services/userSeedService.test.js src/store/settingsSlice.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

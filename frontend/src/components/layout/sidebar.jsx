@@ -1,12 +1,15 @@
 import { useState } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import { NavLink, useNavigate } from 'react-router-dom'
 import {
   ChevronLeft,
   ChevronRight,
+  LogOut,
   X,
 } from 'lucide-react'
 import BrandLogo from '../common/BrandLogo'
 import { navigationGroups } from './navigation'
+import { logout, selectCurrentUser } from '../../store/authSlice'
 
 function CollapsedTooltip({ label }) {
   return (
@@ -29,6 +32,19 @@ function CollapsedTooltip({ label }) {
 
 function Sidebar({ mobileOpen, onCloseMobile }) {
   const [collapsed, setCollapsed] = useState(false)
+  const dispatch = useDispatch()
+  const navigate = useNavigate()
+  const user = useSelector(selectCurrentUser)
+
+  const displayName = user?.displayName || user?.name || 'Workspace Admin'
+  const displayRole = user?.role || 'Administrator'
+  const displayInitials = user?.initials || 'PC'
+
+  const handleLogout = () => {
+    if (onCloseMobile) onCloseMobile()
+    dispatch(logout())
+    navigate('/login', { replace: true })
+  }
 
   const renderSidebarContent = (isMobile = false) => {
     const isCompact = !isMobile && collapsed
@@ -141,19 +157,19 @@ function Sidebar({ mobileOpen, onCloseMobile }) {
 
         {/* Bottom account section */}
         <div
-          className={`shrink-0 border-t border-[var(--border)] ${
+          className={`shrink-0 border-t border-[var(--border)] space-y-1.5 ${
             isCompact ? 'p-2.5 overflow-visible' : 'p-3'
           }`}
         >
           <div
             tabIndex={isCompact ? 0 : undefined}
-            aria-label={isCompact ? 'Workspace Admin — Administrator' : undefined}
+            aria-label={isCompact ? `${displayName} — ${displayRole}` : undefined}
             className={`group relative flex items-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] ${
               isCompact ? 'justify-center p-1.5' : 'gap-2.5 px-2.5 py-2'
             }`}
           >
             <div className="relative w-8 h-8 rounded-full bg-[var(--primary-soft)] text-[var(--primary)] border border-[var(--primary)]/20 flex items-center justify-center text-xs font-semibold shrink-0">
-              PC
+              {displayInitials}
               <span
                 className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--success)] border-2 border-[var(--sidebar-bg)]"
                 aria-hidden="true"
@@ -163,18 +179,29 @@ function Sidebar({ mobileOpen, onCloseMobile }) {
             {!isCompact && (
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium text-[var(--text)] truncate leading-tight">
-                  Workspace Admin
+                  {displayName}
                 </p>
                 <p className="text-[11.5px] text-[var(--text-muted)] truncate leading-tight mt-0.5">
-                  Administrator
+                  {displayRole}
                 </p>
               </div>
             )}
 
-            {isCompact && (
-              <CollapsedTooltip label="Workspace Admin" />
-            )}
+            {isCompact && <CollapsedTooltip label={displayName} />}
           </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Sign out"
+            className={`group relative w-full flex items-center rounded-lg text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--danger)] hover:bg-[var(--danger-soft)] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--danger)] ${
+              isCompact ? 'justify-center h-9 w-9 mx-auto' : 'gap-2.5 px-2.5 h-9'
+            }`}
+          >
+            <LogOut size={16} strokeWidth={1.85} className="shrink-0" />
+            {!isCompact && <span>Sign out</span>}
+            {isCompact && <CollapsedTooltip label="Sign out" />}
+          </button>
         </div>
       </div>
     )

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import {
@@ -20,11 +20,16 @@ import {
   CartesianGrid,
 } from 'recharts'
 import {
-  RESPONSE_DATA,
-  RECENT_INCIDENTS,
-  getSystemHealth,
+  formatTimestamp,
+  resolveIncidentMonitor,
 } from '../data/monitoringData'
+import {
+  ANALYTICS_DATE_RANGES,
+  DEFAULT_DATE_RANGE,
+  getSharedMetrics,
+} from '../data/analyticsData'
 import { selectMonitors } from '../store/monitorsSlice'
+import { selectIncidents } from '../store/incidentsSlice'
 import MonitorStatusBadge from '../components/monitors/MonitorStatusBadge'
 
 const toneStyles = {
@@ -51,20 +56,39 @@ function CustomTooltip({ active, payload, label }) {
 }
 
 function Dashboard() {
-  const [range, setRange] = useState('24h')
+  const [range, setRange] = useState(DEFAULT_DATE_RANGE)
   const monitors = useSelector(selectMonitors)
-  const chartData = RESPONSE_DATA[range]
-  const avgLatency = Math.round(
-    chartData.reduce((sum, point) => sum + point.latency, 0) / chartData.length
+  const incidents = useSelector(selectIncidents)
+
+  const {
+    rangeData,
+    uptimeMetrics,
+    latencyMetrics,
+    checkMetrics,
+    monitorStats,
+    incidentStats,
+  } = useMemo(
+    () => getSharedMetrics(range, monitors, incidents),
+    [range, monitors, incidents]
   )
-  const health = getSystemHealth(monitors)
+
+  const chartData = rangeData.points
+
+  const recentIncidents = [...incidents]
+    .sort((a, b) => {
+      const rank = { open: 0, investigating: 1, resolved: 2 }
+      const diff = (rank[a.status] ?? 3) - (rank[b.status] ?? 3)
+      if (diff !== 0) return diff
+      return new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime()
+    })
+    .slice(0, 4)
 
   const monitorNote = [
-    `${health.operationalCount} operational`,
-    health.degradedCount + health.downCount > 0
-      ? `${health.degradedCount + health.downCount} degraded`
-      : null,
-    health.pausedCount > 0 ? `${health.pausedCount} paused` : null,
+    `${monitorStats.operational} operational`,
+    monitorStats.degraded > 0 ? `${monitorStats.degraded} degraded` : null,
+    monitorStats.down > 0 ? `${monitorStats.down} down` : null,
+    monitorStats.pending > 0 ? `${monitorStats.pending} pending` : null,
+    monitorStats.paused > 0 ? `${monitorStats.paused} paused` : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -72,18 +96,24 @@ function Dashboard() {
   const stats = [
     {
       label: 'Overall Uptime',
-      value: '99.84%',
-      note: '+0.12% vs last period',
+      value: uptimeMetrics.formattedAverage,
+      note: `${uptimeMetrics.formattedDelta} ${rangeData.comparisonLabel}`,
+      noteClass:
+        uptimeMetrics.isImproved === true
+          ? 'text-[var(--success)]'
+          : uptimeMetrics.isImproved === false
+            ? 'text-[var(--warning)]'
+            : 'text-[var(--text-muted)]',
       icon: Activity,
       tone: 'success',
       highlight: false,
     },
     {
       label: 'Active Monitors',
-      value: String(health.activeCount),
+      value: String(monitorStats.active),
       note: monitorNote,
       noteClass:
-        health.degradedCount > 0 || health.downCount > 0
+        monitorStats.affected > 0
           ? 'text-[var(--warning)]'
           : 'text-[var(--text-muted)]',
       icon: Server,
@@ -92,33 +122,33 @@ function Dashboard() {
     },
     {
       label: 'Avg Response Time',
-      value: `${avgLatency} ms`,
-      note: `Selected ${range} window`,
+      value: latencyMetrics.formattedAvg,
+      note: `${checkMetrics.formattedTotal} checks · ${rangeData.shortLabel}`,
       icon: Clock,
       tone: 'neutral',
       highlight: false,
     },
     {
       label: 'Open Incidents',
-      value: String(health.openIncidentsCount),
+      value: String(incidentStats.active),
       note:
-        health.openIncidentsCount > 0
-          ? 'Needs attention'
+        incidentStats.active > 0
+          ? `${incidentStats.total} total · needs attention`
           : 'No active incidents',
       noteClass:
-        health.openIncidentsCount > 0
+        incidentStats.active > 0
           ? 'text-[var(--warning)]'
           : 'text-[var(--success)]',
       icon: AlertTriangle,
-      tone: health.openIncidentsCount > 0 ? 'warning' : 'success',
-      highlight: health.openIncidentsCount > 0,
+      tone: incidentStats.active > 0 ? 'warning' : 'success',
+      highlight: incidentStats.active > 0,
     },
   ]
 
   // Sort degraded/down services first and paused last so issues stand out immediately.
   const orderedMonitors = [...monitors].sort((a, b) => {
-    const rank = { down: 0, degraded: 1, operational: 2, paused: 3 }
-    return (rank[a.status] ?? 4) - (rank[b.status] ?? 4)
+    const rank = { down: 0, degraded: 1, operational: 2, pending: 3, paused: 4 }
+    return (rank[a.status] ?? 5) - (rank[b.status] ?? 5)
   })
 
   return (
@@ -146,20 +176,20 @@ function Dashboard() {
             role="tablist"
             aria-label="Chart time range"
           >
-            {['24h', '7d', '30d'].map((option) => (
+            {ANALYTICS_DATE_RANGES.map((option) => (
               <button
-                key={option}
+                key={option.key}
                 type="button"
                 role="tab"
-                aria-selected={range === option}
-                onClick={() => setRange(option)}
+                aria-selected={range === option.key}
+                onClick={() => setRange(option.key)}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                  range === option
+                  range === option.key
                     ? 'bg-[var(--surface-active)] text-[var(--primary)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text)]'
                 }`}
               >
-                {option}
+                {option.shortLabel}
               </button>
             ))}
           </div>
@@ -219,61 +249,68 @@ function Dashboard() {
                 Response Time
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
-                Average latency across monitored HTTP endpoints
+                Average latency across {checkMetrics.formattedTotal} checks ({rangeData.label.toLowerCase()})
               </p>
             </div>
             <span className="text-xs font-medium text-[var(--text-secondary)] font-mono-num">
-              Avg {avgLatency} ms
+              Avg {latencyMetrics.formattedAvg}
             </span>
           </div>
 
           <div className="h-[210px] sm:h-[240px] w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart
-                data={chartData}
-                margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="latencyGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.25} />
-                    <stop offset="100%" stopColor="var(--primary)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  stroke="var(--border)"
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="time"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
-                  dy={8}
-                />
-                <YAxis
-                  width={48}
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
-                  tickFormatter={(value) => `${value}ms`}
-                />
-                <Tooltip content={<CustomTooltip />} />
-                <Area
-                  type="monotone"
-                  dataKey="latency"
-                  stroke="var(--primary)"
-                  strokeWidth={2}
-                  fill="url(#latencyGradient)"
-                  activeDot={{
-                    r: 4,
-                    fill: 'var(--primary)',
-                    stroke: 'var(--surface)',
-                    strokeWidth: 2,
-                  }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {chartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">
+                No check history yet. Add a monitor to see latency trends.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={chartData}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="latencyGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.25} />
+                      <stop offset="100%" stopColor="var(--primary)" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    stroke="var(--border)"
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
+                  <XAxis
+                    dataKey="label"
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                    dy={8}
+                  />
+                  <YAxis
+                    width={48}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                    tickFormatter={(value) => `${value}ms`}
+                  />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Area
+                    type="monotone"
+                    dataKey="avgLatency"
+                    stroke="var(--primary)"
+                    strokeWidth={2}
+                    fill="url(#latencyGradient)"
+                    isAnimationActive={false}
+                    activeDot={{
+                      r: 4,
+                      fill: 'var(--primary)',
+                      stroke: 'var(--surface)',
+                      strokeWidth: 2,
+                    }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -293,44 +330,63 @@ function Dashboard() {
           </div>
 
           <div className="flex-1 flex flex-col gap-2">
-            {RECENT_INCIDENTS.map((incident) => {
-              const isOpen = incident.status !== 'resolved'
-              return (
-                <div
-                  key={incident.id}
-                  className={`flex items-start gap-3 rounded-lg p-3 border transition-colors ${
-                    isOpen
-                      ? 'bg-[var(--warning-soft)]/45 border-[var(--warning)]/25'
-                      : 'border-transparent hover:bg-[var(--surface-hover)]'
-                  }`}
-                >
-                  <span className="mt-0.5 shrink-0">
-                    {isOpen ? (
-                      <AlertTriangle
-                        size={15}
-                        className="text-[var(--warning)]"
-                      />
-                    ) : (
-                      <CheckCircle2
-                        size={15}
-                        className="text-[var(--success)]"
-                      />
-                    )}
-                  </span>
+            {recentIncidents.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center py-8 text-center text-xs text-[var(--text-muted)]">
+                No incidents recorded for this account.
+              </div>
+            ) : (
+              recentIncidents.map((incident) => {
+                const isOpen = incident.status !== 'resolved'
+                const isCritical = incident.severity === 'critical' && isOpen
+                const monitor = resolveIncidentMonitor(incident, monitors)
+                return (
+                  <Link
+                    key={incident.id}
+                    to={`/incidents/${incident.id}`}
+                    className={`flex items-start gap-3 rounded-lg p-3 border transition-colors ${
+                      isCritical
+                        ? 'bg-[var(--danger-soft)]/40 border-[var(--danger)]/25 hover:border-[var(--danger)]/45'
+                        : isOpen
+                          ? 'bg-[var(--warning-soft)]/45 border-[var(--warning)]/25 hover:border-[var(--warning)]/45'
+                          : 'border-transparent hover:bg-[var(--surface-hover)]'
+                    }`}
+                  >
+                    <span className="mt-0.5 shrink-0">
+                      {isOpen ? (
+                        <AlertTriangle
+                          size={15}
+                          className={
+                            isCritical
+                              ? 'text-[var(--danger)]'
+                              : 'text-[var(--warning)]'
+                          }
+                        />
+                      ) : (
+                        <CheckCircle2
+                          size={15}
+                          className="text-[var(--success)]"
+                        />
+                      )}
+                    </span>
 
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-medium text-[var(--text)] leading-snug">
-                      {incident.title}
-                    </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)]">
-                      <span className="font-mono-num">{incident.id}</span>
-                      <span>·</span>
-                      <span className="truncate">{incident.time}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-[var(--text)] leading-snug">
+                        {incident.title}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)]">
+                        <span className="font-mono-num">{incident.id}</span>
+                        <span>·</span>
+                        <span className="truncate">{monitor.name}</span>
+                        <span>·</span>
+                        <span className="truncate">
+                          {formatTimestamp(incident.startedAt)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              )
-            })}
+                  </Link>
+                )
+              })
+            )}
           </div>
         </div>
       </section>
@@ -343,15 +399,17 @@ function Dashboard() {
               Monitored Services
             </h3>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              {health.operationalCount} healthy ·{' '}
+              {monitorStats.operational} healthy ·{' '}
               <span
                 className={
-                  health.degradedCount > 0 ? 'text-[var(--warning)] font-medium' : ''
+                  monitorStats.affected > 0 ? 'text-[var(--warning)] font-medium' : ''
                 }
               >
-                {health.degradedCount} degraded
+                {monitorStats.degraded} degraded
+                {monitorStats.down > 0 ? ` · ${monitorStats.down} down` : ''}
               </span>
-              {health.pausedCount > 0 ? ` · ${health.pausedCount} paused` : ''}
+              {monitorStats.pending > 0 ? ` · ${monitorStats.pending} pending` : ''}
+              {monitorStats.paused > 0 ? ` · ${monitorStats.paused} paused` : ''}
               {' '}— 24-hour heartbeat status
             </p>
           </div>
@@ -376,20 +434,40 @@ function Dashboard() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
-              {orderedMonitors.map((monitor) => {
+              {orderedMonitors.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="py-10 px-5 text-center text-sm text-[var(--text-muted)]"
+                  >
+                    No monitors yet.{' '}
+                    <Link
+                      to="/monitors"
+                      className="font-medium text-[var(--primary)] hover:underline"
+                    >
+                      Add your first monitor
+                    </Link>{' '}
+                    to start tracking uptime.
+                  </td>
+                </tr>
+              ) : (
+                orderedMonitors.map((monitor) => {
                 const isUp = monitor.status === 'operational'
-                const isDegraded =
-                  monitor.status === 'degraded' || monitor.status === 'down'
+                const isDown = monitor.status === 'down'
+                const isDegraded = monitor.status === 'degraded'
+                const isPending = monitor.status === 'pending'
                 const isPaused = monitor.status === 'paused'
                 return (
                   <tr
                     key={monitor.id}
                     className={`transition-colors border-l-[3px] ${
-                      isDegraded
-                        ? 'border-l-[var(--warning)] bg-[var(--warning-soft)]/30 hover:bg-[var(--warning-soft)]/50'
-                        : isPaused
-                          ? 'border-l-transparent opacity-75 hover:opacity-100 hover:bg-[var(--surface-hover)]'
-                          : 'border-l-transparent hover:bg-[var(--surface-hover)]'
+                      isDown
+                        ? 'border-l-[var(--danger)] bg-[var(--danger-soft)]/25 hover:bg-[var(--danger-soft)]/40'
+                        : isDegraded
+                          ? 'border-l-[var(--warning)] bg-[var(--warning-soft)]/30 hover:bg-[var(--warning-soft)]/50'
+                          : isPaused
+                            ? 'border-l-transparent opacity-75 hover:opacity-100 hover:bg-[var(--surface-hover)]'
+                            : 'border-l-transparent hover:bg-[var(--surface-hover)]'
                     }`}
                   >
                     <td className="py-3.5 pl-4 pr-4">
@@ -398,9 +476,13 @@ function Dashboard() {
                           className={`w-2 h-2 rounded-full shrink-0 ${
                             isUp
                               ? 'bg-[var(--success)]'
-                              : isPaused
-                                ? 'bg-[var(--text-muted)]'
-                                : 'bg-[var(--warning)]'
+                              : isDown
+                                ? 'bg-[var(--danger)]'
+                                : isPending
+                                  ? 'bg-[var(--primary)]'
+                                  : isPaused
+                                    ? 'bg-[var(--text-muted)]'
+                                    : 'bg-[var(--warning)]'
                           }`}
                           aria-hidden="true"
                         />
@@ -412,7 +494,11 @@ function Dashboard() {
                         {monitor.url}
                       </p>
                       {monitor.issue && !isPaused && (
-                        <p className="mt-1 pl-4 text-[11.5px] font-medium text-[var(--warning)] inline-flex items-center gap-1">
+                        <p
+                          className={`mt-1 pl-4 text-[11.5px] font-medium inline-flex items-center gap-1 ${
+                            isDown ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
+                          }`}
+                        >
                           <AlertTriangle size={12} />
                           <span>{monitor.issue}</span>
                         </p>
@@ -434,16 +520,20 @@ function Dashboard() {
                             title={
                               tick === 'up'
                                 ? 'Check passed'
-                                : tick === 'paused'
-                                  ? 'Check paused'
-                                  : 'Elevated latency'
+                                : tick === 'pending'
+                                  ? 'Awaiting first check'
+                                  : tick === 'paused'
+                                    ? 'Check paused'
+                                    : 'Elevated latency'
                             }
                             className={`w-1.5 rounded-full transition-opacity hover:opacity-100 ${
                               tick === 'up'
                                 ? 'h-4 bg-[var(--success)]/70'
-                                : tick === 'paused'
-                                  ? 'h-2.5 bg-[var(--border-strong)]'
-                                  : 'h-6 bg-[var(--warning)]'
+                                : tick === 'pending'
+                                  ? 'h-3 bg-[var(--primary)]/40'
+                                  : tick === 'paused'
+                                    ? 'h-2.5 bg-[var(--border-strong)]'
+                                    : 'h-6 bg-[var(--warning)]'
                             }`}
                           />
                         ))}
@@ -452,11 +542,13 @@ function Dashboard() {
 
                     <td
                       className={`py-3.5 px-4 text-right text-[13px] font-medium font-mono-num whitespace-nowrap align-top sm:align-middle ${
-                        isDegraded
-                          ? 'text-[var(--warning)]'
-                          : isPaused
-                            ? 'text-[var(--text-muted)]'
-                            : 'text-[var(--text)]'
+                        isDown
+                          ? 'text-[var(--danger)]'
+                          : isDegraded
+                            ? 'text-[var(--warning)]'
+                            : isPaused || isPending
+                              ? 'text-[var(--text-muted)]'
+                              : 'text-[var(--text)]'
                       }`}
                     >
                       {monitor.uptime}
@@ -464,18 +556,21 @@ function Dashboard() {
 
                     <td
                       className={`py-3.5 pl-4 pr-5 text-right text-[13px] font-mono-num whitespace-nowrap align-top sm:align-middle ${
-                        isDegraded
-                          ? 'text-[var(--warning)] font-medium'
-                          : isPaused
-                            ? 'text-[var(--text-muted)]'
-                            : 'text-[var(--text-secondary)]'
+                        isDown
+                          ? 'text-[var(--danger)] font-medium'
+                          : isDegraded
+                            ? 'text-[var(--warning)] font-medium'
+                            : isPaused || isPending
+                              ? 'text-[var(--text-muted)]'
+                              : 'text-[var(--text-secondary)]'
                       }`}
                     >
                       {monitor.latency}
                     </td>
                   </tr>
                 )
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>

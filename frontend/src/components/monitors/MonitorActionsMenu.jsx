@@ -5,7 +5,7 @@ import { MoreHorizontal, Pencil, Pause, Play, Trash2 } from 'lucide-react'
 const MENU_WIDTH = 176
 const ESTIMATED_MENU_HEIGHT = 136
 
-function MonitorActionsMenu({ monitor, onEdit, onTogglePause, onDelete }) {
+function MonitorActionsMenu({ monitor, onEdit, onPause, onResume, onDelete }) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState({ top: 0, left: 0 })
   const buttonRef = useRef(null)
@@ -111,7 +111,7 @@ function MonitorActionsMenu({ monitor, onEdit, onTogglePause, onDelete }) {
             <button
               type="button"
               role="menuitem"
-              onClick={() => handleAction(onTogglePause)}
+              onClick={() => handleAction(isPaused ? onResume : onPause)}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] text-[var(--text)] hover:bg-[var(--surface-hover)] transition-colors"
             >
               {isPaused ? (

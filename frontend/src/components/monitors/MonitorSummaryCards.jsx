@@ -1,4 +1,5 @@
 import { Server, CheckCircle2, AlertTriangle, PauseCircle } from 'lucide-react'
+import { calculateMonitorStats } from '../../utils/metrics.js'
 
 const toneStyles = {
   primary: 'bg-[var(--primary-soft)] text-[var(--primary)]',
@@ -8,18 +9,17 @@ const toneStyles = {
 }
 
 function MonitorSummaryCards({ monitors }) {
-  const total = monitors.length
-  const operational = monitors.filter((m) => m.status === 'operational').length
-  const degraded = monitors.filter(
-    (m) => m.status === 'degraded' || m.status === 'down'
-  ).length
-  const paused = monitors.filter((m) => m.status === 'paused').length
+  const stats = calculateMonitorStats(monitors)
+  const { total, operational, affected: degradedOrDown, pending, paused, active } = stats
 
   const cards = [
     {
       label: 'Total Monitors',
       value: total,
-      note: `${total - paused} active checks`,
+      note:
+        pending > 0
+          ? `${active} active · ${pending} pending`
+          : `${active} active checks`,
       icon: Server,
       tone: 'primary',
       highlight: false,
@@ -27,24 +27,24 @@ function MonitorSummaryCards({ monitors }) {
     {
       label: 'Operational',
       value: operational,
-      note: operational === total && total > 0 ? 'All healthy' : 'Running normally',
+      note: operational === active && active > 0 ? 'All active healthy' : 'Running normally',
       icon: CheckCircle2,
       tone: 'success',
       highlight: false,
     },
     {
-      label: 'Degraded',
-      value: degraded,
-      note: degraded > 0 ? 'Needs attention' : 'No degraded services',
-      noteClass: degraded > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]',
+      label: 'Degraded / Down',
+      value: degradedOrDown,
+      note: degradedOrDown > 0 ? 'Needs attention' : 'No degraded services',
+      noteClass: degradedOrDown > 0 ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]',
       icon: AlertTriangle,
-      tone: degraded > 0 ? 'warning' : 'neutral',
-      highlight: degraded > 0,
+      tone: degradedOrDown > 0 ? 'warning' : 'neutral',
+      highlight: degradedOrDown > 0,
     },
     {
       label: 'Paused',
       value: paused,
-      note: paused > 0 ? 'Checks suspended' : 'None paused',
+      note: paused > 0 ? 'Excluded from health counts' : 'None paused',
       icon: PauseCircle,
       tone: 'neutral',
       highlight: false,
@@ -52,7 +52,7 @@ function MonitorSummaryCards({ monitors }) {
   ]
 
   return (
-    <section className="grid grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
+    <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4">
       {cards.map((card) => {
         const Icon = card.icon
         return (
@@ -65,7 +65,7 @@ function MonitorSummaryCards({ monitors }) {
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[12.5px] sm:text-[13px] font-medium text-[var(--text-secondary)] truncate">
+              <p className="text-[13px] font-medium text-[var(--text-secondary)] truncate">
                 {card.label}
               </p>
               <span

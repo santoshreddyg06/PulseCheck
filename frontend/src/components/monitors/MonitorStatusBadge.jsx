@@ -14,6 +14,11 @@ const STATUS_CONFIG = {
     badge: 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger)]/35',
     dot: 'bg-[var(--danger)]',
   },
+  pending: {
+    label: 'Pending',
+    badge: 'bg-[var(--primary-soft)] text-[var(--primary)] border-[var(--primary)]/25',
+    dot: 'bg-[var(--primary)]',
+  },
   paused: {
     label: 'Paused',
     badge: 'bg-[var(--surface-elevated)] text-[var(--text-muted)] border-[var(--border-strong)]',
@@ -22,7 +27,7 @@ const STATUS_CONFIG = {
 }
 
 function MonitorStatusBadge({ status }) {
-  const config = STATUS_CONFIG[status] || STATUS_CONFIG.operational
+  const config = STATUS_CONFIG[status] || STATUS_CONFIG.pending
 
   return (
     <span
